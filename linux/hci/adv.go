@@ -29,6 +29,7 @@ func newAdvertisement(e evt.LEAdvertisingReport, i int) *Advertisement {
 // Advertisement implements ble.Advertisement and other functions that are only
 // available on Linux.
 type Advertisement struct {
+	fromScanRsp bool
 	e  evt.LEAdvertisingReport
 	i  int
 	sr *Advertisement
@@ -95,6 +96,11 @@ func (a *Advertisement) SolicitedService() []ble.UUID {
 
 // Connectable indicates weather the remote peripheral is connectable.
 func (a *Advertisement) Connectable() bool {
+	// Local patch: an advertisement built from a lone scan response came from a
+	// scannable (in practice connectable) advertiser.
+	if a.fromScanRsp {
+		return true
+	}
 	return a.EventType() == evtTypAdvDirectInd || a.EventType() == evtTypAdvInd
 }
 

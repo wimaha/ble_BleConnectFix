@@ -434,8 +434,12 @@ func (h *HCI) handleLEAdvertisingReport(b []byte) error {
 				}
 			}
 			// Got a SR without having received an associated AD before?
+			// Local patch: some vehicles (Tesla, 2026 firmware) advertise rarely and the
+			// controller's duplicate filter can drop the ADV_IND. Use the scan response
+			// alone (it carries the local name) instead of aborting the whole scan.
 			if a == nil {
-				return fmt.Errorf("received scan response %s with no associated Advertising Data packet", sr.Addr())
+				sr.fromScanRsp = true
+				a = sr
 			}
 		default:
 			a = newAdvertisement(e, i)
