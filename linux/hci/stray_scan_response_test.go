@@ -241,3 +241,14 @@ func TestNewestEarlyScanResponseWins(t *testing.T) {
 		t.Fatal("second advertisement never delivered")
 	}
 }
+
+// Any other event handler error (here: an LE meta sub-event nobody handles)
+// must not block the command path either.
+func TestUnhandledLEMetaEventDoesNotBlockLaterCommands(t *testing.T) {
+	h, s, stop := newTestHCI(t, nil)
+	defer stop()
+	s.inject([]byte{pktTypeEvent, 0x3E, 0x02, 0x3F, 0x00})
+	if err := h.Scan(false); err != nil {
+		t.Fatalf("Scan after unhandled LE meta event: %v", err)
+	}
+}

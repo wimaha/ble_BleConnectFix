@@ -384,12 +384,11 @@ func (h *HCI) handleEvt(b []byte) error {
 			return f(b[2:])
 		}
 	}
-	if plen != len(b[2:]) {
-		h.err = fmt.Errorf("invalid event packet: % X", b)
-	}
 	if f := h.evth[code]; f != nil {
-		h.err = f(b[2:])
-		return nil
+		// An error from an event handler is about that one event: return it
+		// so sktLoop logs it. Don't store it in h.err, which means the HCI
+		// transport is dead and makes send() refuse every later command.
+		return f(b[2:])
 	}
 	if code == 0xff { // Ignore vendor events
 		return nil
