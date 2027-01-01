@@ -31,6 +31,8 @@ func (h *HCI) Scan(allowDup bool) error {
 	h.params.scanEnable.LEScanEnable = 1
 	h.adHist = make([]*Advertisement, 128)
 	h.adLast = 0
+	h.srHist = make([]*Advertisement, 16)
+	h.srLast = 0
 	return h.Send(&h.params.scanEnable, nil)
 }
 

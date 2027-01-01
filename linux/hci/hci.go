@@ -97,9 +97,14 @@ type HCI struct {
 	// Upon receiving a SR, we search the AD history for the AD from the same
 	// device, and pass the Advertisiement (AD+SR) to advHandler.
 	// The adHist and adLast are allocated in the Scan().
+	// srHist and srLast hold recent SRs that arrived before their AD (or whose
+	// AD was never reported, e.g. filtered as a duplicate). An AD from the same
+	// device picks its SR up from there. Also allocated in Scan().
 	advHandler ble.AdvHandler
 	adHist     []*Advertisement
 	adLast     int
+	srHist     []*Advertisement
+	srLast     int
 
 	// Host to Controller Data Flow Control Packet-based Data flow control for LE-U [Vol 2, Part E, 4.1.1]
 	// Minimum 27 bytes. 4 bytes of L2CAP Header, and 23 bytes Payload from upper layer (ATT)
@@ -413,6 +418,9 @@ func (h *HCI) handleLEAdvertisingReport(b []byte) error {
 			fallthrough
 		case evtTypAdvScanInd:
 			a = newAdvertisement(e, i)
+			if sr := h.takeEarlyScanResponse(a.Addr().String()); sr != nil {
+				a.setScanResponse(sr)
+			}
 			h.adHist[h.adLast] = a
 			h.adLast++
 			if h.adLast == len(h.adHist) {
@@ -434,8 +442,17 @@ func (h *HCI) handleLEAdvertisingReport(b []byte) error {
 				}
 			}
 			// Got a SR without having received an associated AD before?
+			// This happens: the controller can report the SR without its AD,
+			// which then comes later or was reported before Scan() reset the
+			// history (e.g. with duplicate filtering, once per scan). Don't deliver the SR on its own: it lacks the AD's
+			// data (flags, manufacturer data) and reports Connectable() ==
+			// false, so callers would misjudge the device. Keep it, so an AD
+			// from the same device that follows in this scan is delivered with
+			// it, and handle the other reports in this event.
 			if a == nil {
-				return fmt.Errorf("received scan response %s with no associated Advertising Data packet", sr.Addr())
+				logger.Debug("scan response without a prior advertisement, kept for the next one", "addr", sr.Addr())
+				h.keepEarlyScanResponse(sr)
+				continue
 			}
 		default:
 			a = newAdvertisement(e, i)
@@ -443,6 +460,31 @@ func (h *HCI) handleLEAdvertisingReport(b []byte) error {
 		go h.advHandler(a)
 	}
 
+	return nil
+}
+
+// keepEarlyScanResponse keeps sr for a later AD from the same device. A newer
+// SR from a device replaces the one kept for it.
+func (h *HCI) keepEarlyScanResponse(sr *Advertisement) {
+	addr := sr.Addr().String()
+	for i, old := range h.srHist {
+		if old != nil && old.Addr().String() == addr {
+			h.srHist[i] = sr
+			return
+		}
+	}
+	h.srHist[h.srLast] = sr
+	h.srLast = (h.srLast + 1) % len(h.srHist)
+}
+
+// takeEarlyScanResponse returns and forgets a kept SR from addr, if any.
+func (h *HCI) takeEarlyScanResponse(addr string) *Advertisement {
+	for i, sr := range h.srHist {
+		if sr != nil && sr.Addr().String() == addr {
+			h.srHist[i] = nil
+			return sr
+		}
+	}
 	return nil
 }
 
